@@ -167,7 +167,7 @@ fun HomeScreen(pad: PaddingValues, onSearch: () -> Unit, onSettings: () -> Unit)
             }
         }
         if (liked.isNotEmpty()) {
-            val newest = liked.takeLast(20).reversed()
+            val newest = lib.newest(20) // (Liked Songs itself is A to Z)
             item { SectionTitle("Liked songs", Modifier.padding(top = 14.dp)) }
             item {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -312,6 +312,8 @@ fun LibraryScreen(pad: PaddingValues, onSettings: () -> Unit, onParty: () -> Uni
             Shelf.open.value = null
         }
     }
+    // a playlist opened (its uid), else the list of them
+    var playlist by rememberSaveable { mutableStateOf<String?>(null) }
     val servers by Servers.list.collectAsState()
     // Settings → a server → Open its library: here, on it
     val opening by Servers.open.collectAsState()
@@ -327,6 +329,7 @@ fun LibraryScreen(pad: PaddingValues, onSettings: () -> Unit, onParty: () -> Uni
     val shelf = SHELVES[picked]
     val tab = when {
         picked == HISTORY -> 1
+        picked == PLAYLISTS -> 4
         server != null -> 2
         shelf != null -> 3
         else -> 0
@@ -334,6 +337,7 @@ fun LibraryScreen(pad: PaddingValues, onSettings: () -> Unit, onParty: () -> Uni
     val pills: @Composable () -> Unit = {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Liked Songs", App.instance.library.liked.collectAsState().value.size.takeIf { it > 0 }, tab == 0) { picked = LIKED }
+            Chip("Playlists", App.instance.playlists.all.collectAsState().value.size.takeIf { it > 0 }, tab == 4) { picked = PLAYLISTS; playlist = null }
             Chip("History", null, tab == 1) { picked = HISTORY }
             SHELVES.forEach { (key, kind) -> Chip(kind.title, null, picked == key) { picked = key; opened = null } }
             servers.forEach { s -> Chip(s.name, null, s.first == server?.first) { picked = s.first } }
@@ -341,6 +345,10 @@ fun LibraryScreen(pad: PaddingValues, onSettings: () -> Unit, onParty: () -> Uni
     }
     if (server != null) {
         ServerLibrary(pad, server, header = { PageTitle("Library", onSettings); pills() }, onParty = onParty)
+        return
+    }
+    if (picked == PLAYLISTS) {
+        PlaylistsPage(pad, header = { Column { PageTitle("Library", onSettings); pills() } }, opened = playlist, onOpen = { playlist = it })
         return
     }
     if (shelf != null) {
@@ -389,7 +397,7 @@ fun LibraryScreen(pad: PaddingValues, onSettings: () -> Unit, onParty: () -> Uni
                     }
                 }
                 item {
-                    val n = if (filter.isBlank()) "${liked.size} song${if (liked.size == 1) "" else "s"}, saved on this phone" else "${shown.size} of ${liked.size} songs"
+                    val n = if (filter.isBlank()) savedWords(liked) else "${shown.size} of ${liked.size} songs"
                     Text(n, color = Brand.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp))
                 }
             }
@@ -445,9 +453,18 @@ private fun DrawScope.heroSunset(t: Float) {
     light(w * (0.50f + 0.28f * cos(2 * a + 2f)), h * (0.05f + 0.22f * sin(2 * a)), w * 0.5f, Color(0xFFFFAE63).copy(alpha = 0.38f))
 }
 
+/** "300 songs, saved on this phone"; while some that came from your other devices aren't here yet, how many are. */
+internal fun savedWords(liked: List<Track>): String {
+    val here = liked.count { it.file != null }
+    val songs = "${liked.size} song${if (liked.size == 1) "" else "s"}"
+    val lib = App.instance.library
+    return if (liked.none { it.file == null && lib.isAway(it.key) }) "$songs, saved on this phone" else "$songs, $here saved on this phone. The rest are saved on Wi-Fi."
+}
+
 /** Library's own lists (any other pill is a server: its address). */
 private const val LIKED = "liked"
 private const val HISTORY = "history"
+private const val PLAYLISTS = "playlists"
 /** Library's shelves, by their pill's key (android#38). */
 private val SHELVES = linkedMapOf("albums" to ShelfKind.Albums, "artists" to ShelfKind.Artists, "genres" to ShelfKind.Genres)
 

@@ -160,7 +160,26 @@ class PlayerHub(private val context: Context) {
     }
 
     /** Plays [list] from [start], as the songs are now (saved copies when liked). In a party: you leave it first. */
-    fun play(list: List<Track>, start: Int) = connect {
+    fun play(list: List<Track>, start: Int) {
+        // songs on a server this phone hasn't joined (liked on another device) can't play here: passed over
+        val here = list.filterNot(::isAway)
+        if (here.isEmpty()) {
+            list.firstOrNull()?.let(::away)
+            return
+        }
+        val at = list.take(start.coerceIn(0, list.size)).count { !isAway(it) }
+        start(here, at)
+    }
+
+    private fun isAway(t: Track) = t.source == Source.SERVER && Servers.away(App.instance.library.best(t))
+
+    /** Why [t] can't play here: it's on a server this phone hasn't joined. */
+    private fun away(t: Track) {
+        val on = App.instance.library.best(t).server?.name ?: "a server you haven't joined"
+        App.instance.tell(Notice("“${t.title}” is on $on. Join it in Settings to play it here."))
+    }
+
+    private fun start(list: List<Track>, start: Int) = connect {
         val lib = App.instance.library
         if (App.instance.party.joined) App.instance.party.leave(resume = false)
         picked()
@@ -224,13 +243,13 @@ class PlayerHub(private val context: Context) {
         }
     }
 
-    fun playNext(t: Track) = connect {
+    fun playNext(t: Track) = if (isAway(t)) away(t) else connect {
         controller?.run {
             if (mediaItemCount == 0) play(listOf(t), 0) else addMediaItem(currentMediaItemIndex + 1, App.instance.library.best(t).mediaItem(context))
         }
     }
 
-    fun enqueue(t: Track) = connect {
+    fun enqueue(t: Track) = if (isAway(t)) away(t) else connect {
         controller?.run { if (mediaItemCount == 0) play(listOf(t), 0) else addMediaItem(App.instance.library.best(t).mediaItem(context)) }
     }
 

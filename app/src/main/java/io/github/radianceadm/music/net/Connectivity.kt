@@ -22,6 +22,10 @@ object Connectivity {
     /** True while the phone's network reaches the internet. */
     val online: StateFlow<Boolean> = _online
 
+    private val _unmetered = MutableStateFlow(false)
+    /** True on Wi-Fi (or any network that isn't metered): big things that nobody waits for go then. */
+    val unmetered: StateFlow<Boolean> = _unmetered
+
     /** The network the phone uses now (the callback's), or null. */
     @Volatile private var now: Network? = null
 
@@ -37,6 +41,7 @@ object Connectivity {
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     now = network
                     _online.value = reaches(caps)
+                    _unmetered.value = reaches(caps) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 }
 
                 // lost with nothing in its place (a new network in its place comes as onAvailable)
@@ -44,6 +49,7 @@ object Connectivity {
                     if (now == null || now == network) {
                         now = null
                         _online.value = false
+                        _unmetered.value = false
                     }
                 }
             })

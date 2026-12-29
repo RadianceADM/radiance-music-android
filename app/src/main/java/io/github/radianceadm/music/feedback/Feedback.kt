@@ -271,6 +271,7 @@ object Feedback {
             Account.load(app)
             val token = Account.get()?.token
             Account.clear()
+            io.github.radianceadm.music.sync.Sync.signedOut() // one sign-in for both: Liked Songs and playlists stop syncing, and stay here
             if (token != null) runCatching { api.signOut(token) }
         }
     }

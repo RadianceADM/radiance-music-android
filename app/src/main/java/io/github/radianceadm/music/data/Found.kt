@@ -22,7 +22,32 @@ import kotlin.math.abs
  */
 object Found {
     /** A saved song file: its address, its name without the extension, the extension, its length (0: unknown). */
-    data class File(val uri: String, val name: String, val ext: String, val seconds: Int)
+    data class File(val uri: String, val name: String, val ext: String, val seconds: Int, val addedMs: Long = 0)
+
+    private fun saved(context: Context) = files(context, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "Music/Radiance Music")
+
+    /** When each saved song was saved, by its address and by its file's name (a like from before times were kept is from then). */
+    fun dates(context: Context): Map<String, Long> =
+        saved(context).filter { it.addedMs > 0 }.flatMap { listOf(it.uri to it.addedMs, android.net.Uri.encode("${it.name}.${it.ext}") to it.addedMs, "${it.name}.${it.ext}" to it.addedMs) }.toMap()
+
+    /** Liked songs without a file whose file is here (named as Saver names it): that one's theirs. How many. */
+    fun link(context: Context, library: Library): Int {
+        val without = library.liked.value.filter { it.file == null }
+        if (without.isEmpty()) return 0
+        val taken = library.liked.value.mapNotNull { it.file }.toSet()
+        val byName = saved(context).filter { it.uri !in taken }.associateBy { it.name.lowercase() }.toMutableMap()
+        var n = 0
+        for (t in without) {
+            val f = byName[Saver.name(t).lowercase()] ?: continue
+            if (f.seconds > 0 && t.seconds > 0 && abs(f.seconds - t.seconds) > 5) continue // another version, under the same name
+            byName.remove(f.name.lowercase())
+            library.update(t.copy(file = f.uri, format = if (f.ext.equals("flac", true)) "FLAC" else t.format))
+            n++
+            if (!Saver.coverFile(context, t).exists()) runCatching { Saver.cover(context, t) }
+            if (!Saver.lyricsFile(context, t).exists()) runCatching { Saver.lyrics(context, t) }
+        }
+        return n
+    }
 
     /**
      * The songs saved here that aren't in Liked Songs, matched and liked ([everything]: those
@@ -30,7 +55,7 @@ object Found {
      * How many came back of how many there were.
      */
     fun run(context: Context, library: Library, everything: Boolean = false, say: (Int, Int) -> Unit): Pair<Int, Int> {
-        val songs = files(context, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "Music/Radiance Music")
+        val songs = saved(context)
         val liked = library.liked.value
         val skip = library.unlikedFiles()
         val tried = Tried(context)
@@ -38,6 +63,8 @@ object Found {
         var back = 0
         missing.forEachIndexed { i, f ->
             say(i, missing.size)
+            // it came from your account meanwhile
+            if (waiting(listOf(f), library.liked.value, library.unlikedFiles()).isEmpty()) return@forEachIndexed
             val (artist, title) = split(f.name)
             val found = runCatching { YouTube.search(listOf(artist, title).filter { it.isNotBlank() }.joinToString(" ")) }
                 .onFailure { Log.w(TAG, "couldn't look up “${f.name}”", it) }
@@ -51,7 +78,9 @@ object Found {
                 file = f.uri,
                 format = if (f.ext.equals("flac", true)) "FLAC" else found.format,
             )
-            if (library.isLiked(t.key)) library.update(t) else library.like(t)
+            // liked when it was saved, not now: one you unliked since then on another device stays out
+            if (library.isLiked(t.key)) library.update(t)
+            else if (!library.like(t, at = f.addedMs.takeIf { it > 0 }, guess = f.name)) return@forEachIndexed
             runCatching { Saver.cover(context, t) }
             runCatching { Saver.lyrics(context, t) }
             back++
@@ -98,7 +127,7 @@ object Found {
         val out = mutableListOf<File>()
         context.contentResolver.query(
             collection,
-            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DURATION),
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.DATE_ADDED),
             "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("$folder%"), null,
         )?.use { c ->
             while (c.moveToNext()) {
@@ -109,6 +138,7 @@ object Found {
                     name = if (dot > 0) display.substring(0, dot) else display,
                     ext = if (dot > 0) display.substring(dot + 1) else "",
                     seconds = (c.getLong(2) / 1000).toInt(),
+                    addedMs = c.getLong(3) * 1000,
                 )
             }
         }

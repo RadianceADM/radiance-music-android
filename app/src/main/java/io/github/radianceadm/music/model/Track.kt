@@ -7,6 +7,9 @@ import java.text.Normalizer
 /** Where a song comes from: the Internet Archive, YouTube Music, or a Radiance Music Server you joined. */
 enum class Source { ARCHIVE, YOUTUBE, SERVER }
 
+/** The Radiance Music Server a song is on, by name: said on a device that hasn't joined it ("On Bassi's server"). */
+data class OnServer(val id: String?, val name: String)
+
 /** A song, wherever it comes from (as the desktop app's track.rs). */
 data class Track(
     val source: Source,
@@ -24,6 +27,8 @@ data class Track(
     /** Its genres, looked up once for a liked song (Deezer, as the computer app: android#38); null: not looked up yet. */
     val genres: List<String>? = null,
     // no music video: phones have none (owner, 2026-11-08, android#32); an old library's "video" is left unread
+    /** A server's song that came from another of your devices: which server it's on. */
+    val server: OnServer? = null,
 ) {
     val key: String get() = when (source) {
         Source.ARCHIVE -> "ia:$id"
@@ -62,6 +67,7 @@ data class Track(
         .put("seconds", seconds).put("art", art).put("format", format)
         .put("file", file ?: JSONObject.NULL)
         .put("genres", genres?.let { org.json.JSONArray(it) } ?: JSONObject.NULL)
+        .apply { server?.let { put("server", JSONObject().put("id", it.id ?: JSONObject.NULL).put("name", it.name)) } }
 
     companion object {
         fun fromJson(o: JSONObject): Track? {
@@ -71,10 +77,16 @@ data class Track(
                 "server" -> Source.SERVER
                 else -> return null
             }
-            val id = o.optString("id").ifEmpty { return null }
+            // null is "none" too: the account keeps an empty album as null (and optString would say "null")
             fun opt(k: String) = if (o.isNull(k)) null else o.optString(k).ifEmpty { null }
+            fun str(k: String) = opt(k).orEmpty()
+            val id = opt("id") ?: return null
             val genres = o.optJSONArray("genres")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() } }
-            return Track(source, id, o.optString("title"), o.optString("artist"), o.optString("album"), o.optInt("seconds"), o.optString("art"), o.optString("format"), opt("file"), genres)
+            val on = o.optJSONObject("server")?.let { s ->
+                val name = if (s.isNull("name")) "" else s.optString("name")
+                if (name.isEmpty()) null else OnServer(if (s.isNull("id")) null else s.optString("id"), name)
+            }
+            return Track(source, id, str("title"), str("artist"), str("album"), o.optInt("seconds"), str("art"), str("format"), opt("file"), genres, on)
         }
     }
 }

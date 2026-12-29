@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import io.github.radianceadm.music.data.Found
 import io.github.radianceadm.music.data.Import
 import io.github.radianceadm.music.data.Library
+import io.github.radianceadm.music.data.Playlists
 import io.github.radianceadm.music.data.Saver
 import io.github.radianceadm.music.data.Videos
 import io.github.radianceadm.music.model.Track
@@ -26,6 +27,8 @@ import io.github.radianceadm.music.play.PlayerHub
 import io.github.radianceadm.music.share.Session
 import io.github.radianceadm.music.split.Setup
 import io.github.radianceadm.music.split.Splits
+import io.github.radianceadm.music.sync.LibrarySync
+import io.github.radianceadm.music.sync.Sync
 import io.github.radianceadm.music.ui.Notice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +52,7 @@ import org.schabi.newpipe.extractor.localization.Localization
 class App : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     lateinit var library: Library
+    lateinit var playlists: Playlists
     lateinit var player: PlayerHub
     lateinit var mixer: Mixer
     lateinit var splits: Splits
@@ -57,6 +61,8 @@ class App : Application(), SingletonImageLoader.Factory {
     lateinit var party: Party
     /** The Share songs sheet, open (for these songs; null: Liked Songs), or not. */
     val shareOpen = MutableStateFlow<ShareAsk?>(null)
+    /** The song to put in a playlist (the sheet asking which is open), or none. */
+    val addTo = MutableStateFlow<Track?>(null)
 
     /** The start's splash has shown (once a process: a cold start). Notices wait for it. */
     var splashed by mutableStateOf(false)
@@ -90,6 +96,7 @@ class App : Application(), SingletonImageLoader.Factory {
         Effects.load(this)
         io.github.radianceadm.music.ui.Looks.load(this) // True Black or Stone
         library = Library(this)
+        playlists = Playlists(this, library.memory, Sync::details)
         player = PlayerHub(this)
         mixer = Mixer(this)
         splits = Splits(this)
@@ -101,6 +108,9 @@ class App : Application(), SingletonImageLoader.Factory {
         saveMissing()
         sharpenCovers()
         fillGenres()
+        Sync.start(this) // Liked Songs and playlists on your account, once you ask for it (Settings)
+        // on Wi-Fi: the songs liked on your other devices are saved now
+        scope.launch { Connectivity.unmetered.drop(1).filter { it }.collect { saveMissing() } }
         // no music videos on the phone (owner, 2026-11-08, android#32): the ones kept before go by themselves
         scope.launch(Dispatchers.IO) { runCatching { Videos.forget(this@App) }.onFailure { android.util.Log.w("radiance-videos", "couldn't delete the kept videos", it) } }
         // back online: liked songs that couldn't be saved meanwhile are saved now
@@ -129,6 +139,23 @@ class App : Application(), SingletonImageLoader.Factory {
         if (player.current.value?.key != t.key) splits.remove(t.key)
     }
 
+    /**
+     * What your other devices changed, here now (Sync): the songs liked there are saved (on Wi-Fi), the ones unliked
+     * there aren't split by themselves any more. Their files stay in Music/Radiance Music, as when you unlike here.
+     */
+    suspend fun synced(done: LibrarySync.Done) {
+        for (t in done.removed) if (player.current.value?.key != t.key) splits.remove(t.key)
+        if (done.linked.isNotEmpty()) scope.launch {
+            for (t in done.linked) {
+                runCatching { Saver.cover(this@App, t) }
+                runCatching { Saver.lyrics(this@App, t) }
+            }
+        }
+        if (done.added.isEmpty()) return
+        saveMissing()
+        fillGenres()
+    }
+
     /** Like it and wait for it to be saved (a server's song, Save): saved or not (why: told). */
     suspend fun saveLiked(t: Track): Boolean {
         library.like(t)
@@ -144,7 +171,8 @@ class App : Application(), SingletonImageLoader.Factory {
                 library.update(saved)
                 withContext(Dispatchers.Main) { player.refresh(saved) }
             }
-            .onFailure { e -> couldntSave(t, e) }
+            // (one liked on another device: nobody's waiting for it here, and it's tried again)
+            .onFailure { e -> if (library.isAway(t.key)) android.util.Log.w("radiance-save", "couldn't save a synced song yet", e) else couldntSave(t, e) }
         _status.value = null
         done.isSuccess
     }
@@ -208,7 +236,13 @@ class App : Application(), SingletonImageLoader.Factory {
         missing = scope.launch {
             while (again) {
                 again = false
-                for (t in library.liked.value.filter { it.file == null }) saveOne(t)
+                // songs already in Music/Radiance Music (saved before, unliked, liked again elsewhere) aren't downloaded twice
+                runCatching { Found.link(this@App, library) }.onFailure { android.util.Log.w("radiance-found", "couldn't look for saved songs", it) }
+                for (t in library.liked.value.filter { it.file == null }) {
+                    if (Servers.away(t)) continue // on a server this phone hasn't joined
+                    if (library.isAway(t.key) && !Connectivity.unmetered.value) continue // on Wi-Fi
+                    saveOne(t)
+                }
             }
         }
     }

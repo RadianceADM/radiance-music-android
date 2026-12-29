@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -442,6 +443,7 @@ private fun More(t: Track, onShare: () -> Unit, onMixer: () -> Unit) {
         DropdownMenu(open, onDismissRequest = { open = false }, containerColor = Brand.Card) {
             // the song goes on; songs like it come next (android#38, the computer app's Song Radio)
             DropdownMenuItem(text = { Text("Songs like this") }, leadingIcon = { Icon(Icons.Rounded.Radio, null) }, onClick = { open = false; App.instance.player.radio(t) })
+            DropdownMenuItem(text = { Text("Add to a playlist…") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) }, onClick = { open = false; App.instance.addTo.value = t })
             DropdownMenuItem(text = { Text("Share to a story…") }, leadingIcon = { Icon(Icons.Rounded.IosShare, null) }, onClick = { open = false; onShare() })
             val lib = App.instance.library
             if (t.file != null || lib.best(t).file != null) DropdownMenuItem(

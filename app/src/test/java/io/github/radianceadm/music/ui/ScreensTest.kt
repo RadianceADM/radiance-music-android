@@ -67,6 +67,34 @@ class ScreensTest {
     /** The largest system font on a narrow phone: the hero's buttons stay whole (android#15). */
     @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
     @Test fun homeLargestFont() { songs(); shot("home-largest-font") { HomeScreen(PaddingValues(), onSearch = {}, onSettings = {}) } }
+    // Settings → Account, each way it can be (radiance-music#1757)
+    private val synced = io.github.radianceadm.music.sync.SyncState.Synced(1_000_000)
+    @Test fun account() = shot("account") {
+        Column {
+            listOf(
+                null to io.github.radianceadm.music.sync.SyncState.Off,
+                ana to io.github.radianceadm.music.sync.SyncState.Off,
+                ana to io.github.radianceadm.music.sync.SyncState.Working,
+                ana to synced,
+                ana to io.github.radianceadm.music.sync.SyncState.Waiting,
+            ).forEach { (me, state) -> SettingsGroup(null) { AccountCard(me, state, now = 1_000_000 + 2 * 60_000, {}, {}, {}) } }
+        }
+    }
+    private fun playlists(): String {
+        songs()
+        val lib = App.instance.library.liked.value
+        App.instance.playlists.create("Sunday morning", lib[1])
+        val p = App.instance.playlists.create("Road trip", lib[0])!!
+        lib.drop(1).take(6).forEach { App.instance.playlists.add(p.uid, it) }
+        return p.uid
+    }
+    @Test fun playlistList() { playlists(); shot("playlists") { PlaylistsPage(PaddingValues(), header = { PageTitle("Library") {} }, opened = null, onOpen = {}) } }
+    @Test fun playlistSongs() { val id = playlists(); shot("playlist") { PlaylistsPage(PaddingValues(), header = {}, opened = id, onOpen = {}) } }
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    @Test fun playlistLargestFont() { val id = playlists(); shot("playlist-largest-font") { PlaylistsPage(PaddingValues(), header = {}, opened = id, onOpen = {}) } }
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    @Test fun playlistsTablet() { val id = playlists(); shot("playlist-tablet") { PlaylistsPage(PaddingValues(), header = {}, opened = id, onOpen = {}) } }
+    @Test fun addToPlaylist() { playlists(); shot("add-to-playlist") { AddToPlaylist(App.instance.library.liked.value[0], {}, {}) } }
     @Test fun nowPlaying() = shot("now-playing") { NowPlayingScreen(onClose = {}) }
     @Test fun lyricPicker() = shot("lyric-picker") {
         val lines = listOf("I'm in the mood for dancing", "Romancing, ooh", "Give it up, it's a beautiful night", "So I'm dancing with my baby", "And it feels so right", "Under the stars, under the lights", "We're never going home tonight")
