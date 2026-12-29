@@ -277,6 +277,19 @@ class LibrarySyncTest {
         assertEquals(posts, account.posts) // settled: nothing sent over and over
     }
 
+    @Test fun aWrongClockIsPutRightOnceWhenAnotherPersonSignsIn() {
+        account.nowMs = System.currentTimeMillis() - 3_600_000
+        val a = Device("a")
+        a.library.like(song("1"))
+        a.playlists.create("Mix", song("1"))
+        a.go("ana")
+        val then = account.likes.getValue("yt:1").getLong("liked_at_ms")
+        account.forget()
+        a.go("ben") // already by the account's clock: not moved an hour again
+        assertEquals(then, account.likes.getValue("yt:1").getLong("liked_at_ms"))
+        assertTrue(kotlin.math.abs(account.playlists.values.single().getLong("changed_at_ms") - then) < 60_000)
+    }
+
     @Test fun aSongFoundAgainFromItsFileGivesWayToTheAccounts() {
         val a = Device("a")
         a.likes(song("right", "Dilaw") to 5000)

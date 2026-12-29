@@ -31,12 +31,11 @@ class LibrarySync(
 
     fun forgive() = refused.clear()
 
-    /** The account [digest] is who's signed in now: another one than before starts over, with this phone's lists added to theirs. */
+    /** The account [digest] is who's signed in now: another one than before starts over, with this phone's lists added to theirs (the clock is the same one: what was put right stays). */
     fun account(digest: String) {
         if (memory.account == digest) return
         val other = memory.account != null
         memory.rev = 0
-        memory.offset = null
         memory.syncedAt = 0
         library.resend(other)
         playlists.resend(other)
