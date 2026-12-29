@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0
+
+- **Your songs on every device:** sign in with Google in Settings → Account, and your Liked Songs
+  and playlists are the same on every phone and computer you sign in on. Like, unlike or edit
+  offline and it goes up when you're back online. Signing in adds your lists together, and
+  signing out leaves them on the phone.
+- **Playlists:** make one in Library → Playlists, or hold any song and pick Add to a playlist.
+  Rename it, put its songs in the order you like, or delete it.
+- Songs you liked on another device show right away and are saved on your phone on Wi-Fi.
+- Home's Liked songs row shows the ones you liked last.
+
 ## 1.3.0
 
 - **Your server first:** on a server you were invited to, a song that server has already

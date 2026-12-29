@@ -94,6 +94,7 @@ fun SettingsScreen(onClose: () -> Unit, onGuide: () -> Unit = {}, onOpenServer: 
                 }
                 else -> Unit
             }
+            AccountGroup()
             SettingsGroup("Share songs") {
                 SettingsItem(Icons.Rounded.QrCode2, "Send songs", "Shows a QR: another phone scans it and takes your songs, with their parts, lyrics and covers") {
                     app.shareOpen.value = App.ShareAsk(null)

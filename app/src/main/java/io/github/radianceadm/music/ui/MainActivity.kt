@@ -127,7 +127,13 @@ class MainActivity : ComponentActivity() {
         io.github.radianceadm.music.update.Updates.resumed(this) // back from allowing updates to install
     }
 
+    override fun onStart() {
+        super.onStart()
+        io.github.radianceadm.music.sync.Sync.shown(true) // what your other devices changed
+    }
+
     override fun onStop() {
+        io.github.radianceadm.music.sync.Sync.shown(false)
         App.instance.player.saveSession() // where you left off
         super.onStop()
     }
@@ -231,6 +237,8 @@ internal fun Radiance() {
         if (guide) GuideScreen(onDone = { Guide.seen(ctx); guide = false })
         val sharing by App.instance.shareOpen.collectAsState()
         sharing?.let { ask -> ShareSongsSheet(ask.songs, ask.scan, onDismiss = { App.instance.shareOpen.value = null }) }
+        val adding by App.instance.addTo.collectAsState()
+        adding?.let { t -> AddToPlaylistSheet(t, onDismiss = { App.instance.addTo.value = null }) }
         // the start's sunrise: once a cold start (not with animations turned off, unless the splitter's still getting ready)
         val context = LocalContext.current
         val still = remember { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }

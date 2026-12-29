@@ -140,6 +140,9 @@ object Servers {
     /** [url] where it is now (a song's address keeps the server's first one). */
     fun here(url: String): String = of(url)?.here(url) ?: url
 
+    /** A server's song this phone can't play: not saved here, and its server isn't joined (it came from another of your devices). */
+    fun away(t: Track): Boolean = t.source == Source.SERVER && t.file == null && of(t) == null
+
     /** The server a song came from (a server's song: its file's address). */
     fun of(t: Track): Server? = if (t.source == Source.SERVER) of(t.id) else null
 

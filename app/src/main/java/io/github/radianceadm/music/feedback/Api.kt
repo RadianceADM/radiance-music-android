@@ -55,7 +55,21 @@ class Api(base: String = BASE, private val client: OkHttpClient = Http.client) {
             ?: "sent"
     }
 
-    private fun call(method: String, path: String, token: String?, body: JSONObject?, signingIn: Boolean = false): JSONObject {
+    /** A page of the library on the account (radiance-music#1757): what changed after [since]; [atMs]: the admin's clock as it answered. */
+    data class Page(val rev: Long, val body: JSONObject, val next: String?, val atMs: Long?)
+
+    /** What changed on the account after [since] (0: everything), a page at a time ([page]: the last one's `next`). */
+    fun library(token: String, since: Long, page: String?): Page {
+        val path = "/api/music/library?since=$since" + (page?.let { "&page=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
+        var at: Long? = null
+        val j = call("GET", path, token, null) { at = it }
+        return Page(j.optLong("rev"), j, if (j.isNull("next")) null else j.optString("next").ifEmpty { null }, at)
+    }
+
+    /** Sends this phone's changes ({likes, playlists}): the rows sent, as the account keeps them now. */
+    fun putLibrary(token: String, body: JSONObject): JSONObject = call("POST", "/api/music/library", token, body)
+
+    private fun call(method: String, path: String, token: String?, body: JSONObject?, signingIn: Boolean = false, clock: (Long) -> Unit = {}): JSONObject {
         val req = Request.Builder().url(base + path)
             .header("Accept", "application/json")
             .header("User-Agent", "RadianceMusic-Android")
@@ -63,6 +77,7 @@ class Api(base: String = BASE, private val client: OkHttpClient = Http.client) {
             .method(method, body?.toString()?.toRequestBody(JSON))
             .build()
         client.newCall(req).execute().use { r ->
+            r.headers.getDate("Date")?.let { clock(it.time) }
             val j = runCatching { JSONObject(r.body.string()) }.getOrNull()
             if (r.isSuccessful) return j ?: JSONObject()
             throw refused(r.code, j, r.header("Retry-After"), signingIn)
@@ -80,6 +95,7 @@ class Api(base: String = BASE, private val client: OkHttpClient = Http.client) {
                 code == 401 && signingIn -> Refused.GoogleSaidNo(error)
                 code == 401 -> Refused.SignedOut()
                 code == 422 -> Refused.Check(j?.optString("message")?.takeIf { it.isNotBlank() } ?: Refused.CHECK, errors(j))
+                code == 413 && error == "too_big" -> Refused.TooBig(j?.optString("message")?.takeIf { it.isNotBlank() } ?: "Your library is bigger than your account keeps.")
                 code == 413 -> Refused.Check(j?.optString("message")?.takeIf { it.isNotBlank() } ?: "That's too long to send: make it shorter and send again.", errors(j))
                 code == 429 -> Refused.TooMany(waitSeconds(retryAfter, now))
                 code == 503 && error == "not_configured" -> Refused.NotReady()
@@ -124,6 +140,8 @@ sealed class Refused(words: String, detail: String) : Plain(words, detail) {
     class GoogleSaidNo(error: String) : Refused("Google sign-in didn't go through. Try again.", "401 $error")
     /** An answer the admin won't take: its own message. */
     class Check(message: String, val errors: Map<String, List<String>>) : Refused(message, "422 ${errors.keys}")
+    /** The library is past what an account keeps (how many songs, how many playlists): its own message. */
+    class TooBig(message: String) : Refused(message, "413 too_big")
     /** Too many tries: when to try again. */
     class TooMany(val waitSeconds: Long?) : Refused("Too many tries just now. ${Api.tryAgain(waitSeconds)}", "429 $waitSeconds s")
     /** Google sign-in isn't set up on the admin yet. */

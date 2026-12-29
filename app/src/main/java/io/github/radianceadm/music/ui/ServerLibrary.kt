@@ -469,7 +469,8 @@ private fun SongSheet(server: Server, song: ServerSong, tracks: List<Track>, que
             Gap(6.dp)
             SheetAction(Icons.Rounded.PlayArrow, "Play") { hub.play(tracks, tracks.indexOfFirst { it.key == t.key }.coerceAtLeast(0)); onDone() }
             SheetAction(Icons.AutoMirrored.Rounded.QueueMusic, "Play next") { hub.playNext(t); onDone() }
-            SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to the queue") { hub.enqueue(t); onDone() }
+            SheetAction(Icons.AutoMirrored.Rounded.QueueMusic, "Add to the queue") { hub.enqueue(t); onDone() }
+            SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to a playlist") { app.addTo.value = t; onDone() }
             if (inParty) SheetAction(Icons.Rounded.Celebration, "Add to the party", "Everyone in the party hears it when its turn comes") { app.party.add(song.id); onDone() }
             when {
                 saved -> SheetAction(Icons.Rounded.DownloadDone, "Saved on this phone", "It's in your Liked Songs", enabled = false) {}

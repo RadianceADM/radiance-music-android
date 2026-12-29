@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -41,6 +42,7 @@ import coil3.compose.AsyncImage
 import io.github.radianceadm.music.App
 import io.github.radianceadm.music.model.Track
 import io.github.radianceadm.music.model.clock
+import io.github.radianceadm.music.server.Servers
 
 /** A song's cover (or a note while there's none), with soft corners. */
 /**
@@ -81,23 +83,26 @@ fun Heart(t: Track) {
 /** A song in a list: tap plays from it; hold for Play Next / Add to Queue. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TrackRow(t: Track, onPlay: () -> Unit, highlight: Boolean = false, trailing: @Composable () -> Unit = { Heart(t) }) {
+fun TrackRow(t: Track, onPlay: () -> Unit, highlight: Boolean = false, more: (@Composable (close: () -> Unit) -> Unit)? = null, trailing: @Composable () -> Unit = { Heart(t) }) {
     var menu by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     val hub = App.instance.player
+    // on a server this phone hasn't joined (it came from another of your devices): faint, and where it is
+    val servers by Servers.list.collectAsState()
+    val away = remember(t, servers) { Servers.away(t) }
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(if (highlight) Brand.Orange.copy(alpha = 0.14f) else Color.Transparent)
-            .combinedClickable(onClick = onPlay, onLongClick = { menu = true })
+            .combinedClickable(onClick = { if (away) hub.play(listOf(t), 0) else onPlay() }, onLongClick = { menu = true })
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(pictureOf(t), 50.dp)
+        Artwork(pictureOf(t), 50.dp, modifier = Modifier.alpha(if (away) 0.45f else 1f))
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).alpha(if (away) 0.6f else 1f)) {
             Text(t.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(t.byline(), style = MaterialTheme.typography.bodyMedium, color = Brand.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (away) "On ${t.server?.name ?: "a server you haven't joined"}" else t.byline(), style = MaterialTheme.typography.bodyMedium, color = Brand.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (t.seconds > 0) Text(clock(t.seconds.toLong()), style = MaterialTheme.typography.bodyMedium, color = Brand.Dim, modifier = Modifier.padding(start = 8.dp))
         trailing()
@@ -106,6 +111,8 @@ fun TrackRow(t: Track, onPlay: () -> Unit, highlight: Boolean = false, trailing:
             DropdownMenuItem(text = { Text("Add to Queue") }, onClick = { hub.enqueue(t); menu = false })
             // as the computer app's Song Radio (android#38): songs like it come next
             DropdownMenuItem(text = { Text("Songs like this") }, onClick = { hub.radio(t); menu = false })
+            DropdownMenuItem(text = { Text("Add to a playlist…") }, onClick = { App.instance.addTo.value = t; menu = false })
+            more?.invoke { menu = false }
             DropdownMenuItem(text = { Text("Share…") }, onClick = { sharing = true; menu = false })
             if (t.file != null || App.instance.library.best(t).file != null) DropdownMenuItem(text = { Text("Send to a phone…") }, onClick = { App.instance.shareOpen.value = App.ShareAsk(listOf(App.instance.library.best(t))); menu = false })
         }
