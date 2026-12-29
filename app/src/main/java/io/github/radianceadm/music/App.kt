@@ -1,6 +1,7 @@
 package io.github.radianceadm.music
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -86,6 +87,8 @@ class App : Application(), SingletonImageLoader.Factory {
     @Volatile private var toldOffline = false
     private var missing: Job? = null
     @Volatile private var again = false
+    /** When the songs not saved yet were last gone through (elapsedRealtime). */
+    @Volatile private var triedAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -151,9 +154,12 @@ class App : Application(), SingletonImageLoader.Factory {
                 runCatching { Saver.lyrics(this@App, t) }
             }
         }
-        if (done.added.isEmpty()) return
-        saveMissing()
-        fillGenres()
+        if (done.added.isNotEmpty()) {
+            saveMissing()
+            fillGenres()
+        } else if (SystemClock.elapsedRealtime() - triedAt > TRY_AGAIN_MS) {
+            saveMissing() // one that couldn't be saved then (it didn't answer, say): tried again, not at every sync
+        }
     }
 
     /** Like it and wait for it to be saved (a server's song, Save): saved or not (why: told). */
@@ -243,6 +249,7 @@ class App : Application(), SingletonImageLoader.Factory {
                     if (library.isAway(t.key) && !Connectivity.unmetered.value) continue // on Wi-Fi
                     saveOne(t)
                 }
+                triedAt = SystemClock.elapsedRealtime()
             }
         }
     }
@@ -296,5 +303,8 @@ class App : Application(), SingletonImageLoader.Factory {
 
     companion object {
         lateinit var instance: App
+
+        /** Songs that couldn't be saved are tried again with a sync, this long after the last go. */
+        private const val TRY_AGAIN_MS = 30 * 60_000L
     }
 }
